@@ -1,0 +1,64 @@
+{
+  "version": 3,
+  "configurePresets": [
+    {
+      "name": "release-static",
+      "displayName": "Release Static Build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/install/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_STATIC_MSVC_RUNTIME": "ON",
+        "OPENAKAO_EXTERNAL_ZLIB": "OFF"
+      }
+    },
+    {
+      "name": "release-dynamic",
+      "displayName": "Release Dynamic Build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/install/${presetName}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_STATIC_MSVC_RUNTIME": "OFF",
+        "OPENAKAO_EXTERNAL_ZLIB": "ON"
+      }
+    },
+    {
+      "name": "release-static-gnu",
+      "displayName": "Release Static Build (GNU x64)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/install/${presetName}",
+      "architecture": {
+        "value": "x64",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc",
+        "CMAKE_CXX_COMPILER": "g++",
+        "CMAKE_BUILD_TYPE": "Release",
+        "USE_STATIC_MSVC_RUNTIME": "ON",
+        "OPENAKAO_EXTERNAL_ZLIB": "OFF"
+      }
+    },
+    {
+      "name": "debug",
+      "displayName": "Debug Build",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "installDir": "${sourceDir}/install/${presetName}",
+      "architecture": {
+        "value": "x86",
+        "strategy": "external"
+      },
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "USE_STATIC_MSVC_RUNTIME": "OFF",
+        "OPENAKAO_EXTERNAL_ZLIB": "OFF",
+        "BUILD_SHARED_LIBS": "ON"
+      }
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# Third party
+highly_experimental/*
+highly_experimental/*/*
+highly_experimental/*/*/*
+# VLC coding style
+plugins/vlc/*
+plugins/vlc/*/*
+# Data tables (one row per line)
+src/*_tables.cpp
+src/*/*_tables.cpp

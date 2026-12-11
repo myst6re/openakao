@@ -1,0 +1,3 @@
+[submodule "highly_experimental"]
+	path = highly_experimental
+	url = https://github.com/myst6re/highly_experimental.git
