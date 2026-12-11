@@ -1,0 +1,231 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+  create: null
+
+# Read-only token by default: only the release job can write to the repository
+permissions:
+  contents: read
+
+jobs:
+  windows_lib:
+    name: Library - Windows x64 (MSVC)
+    runs-on: windows-latest
+
+    env:
+      CMAKE_GENERATOR: Ninja
+      CMAKE_BUILD_TYPE: Release
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+        fetch-depth: 0
+
+    - name: Env Script (Windows)
+      uses: ilammy/msvc-dev-cmd@v1.13.0
+      with:
+        arch: x64
+
+    - name: Build
+      run: |
+        cmake -Bbuild --preset=release-dynamic -DOPENAKAO_EXTERNAL_ZLIB=OFF
+        cmake --build build -j3
+        cmake --install build --prefix install
+
+    - name: Create zip
+      shell: bash
+      working-directory: ./install
+      run: |
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' ../build/CMakeCache.txt | cut -d= -f2)
+        7z a "../openakao-${OPENAKAO_VERSION}-Release_x64.zip" .
+
+    - name: Upload
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-openakao-release-x64
+        path: ${{ github.workspace }}/openakao-*.zip
+
+  linux_lib:
+    name: Library - Linux x86_64 (GCC)
+    runs-on: ubuntu-24.04
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Install build tools
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends ninja-build
+
+    - name: Build
+      run: |
+        cmake --preset=release-dynamic
+        cmake --build build/release-dynamic -j4
+        cmake --install build/release-dynamic --prefix install
+
+    - name: Create archive
+      run: |
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build/release-dynamic/CMakeCache.txt | cut -d= -f2)
+        tar -C install -czf "openakao-${OPENAKAO_VERSION}-Release_linux-x86_64.tar.gz" .
+
+    - name: Upload
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-openakao-release-linux-x86_64
+        path: openakao-*.tar.gz
+
+  vlc_plugin_linux:
+    name: VLC plugin - Linux x86_64
+    runs-on: ubuntu-24.04
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Install dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          ninja-build pkg-config zlib1g-dev libvlccore-dev vlc-bin vlc-plugin-base
+
+    - name: Build openakao
+      run: |
+        cmake -S . -B build-lib -G Ninja -DCMAKE_BUILD_TYPE=Release
+        cmake --build build-lib -j4
+        cmake --install build-lib --prefix "$PWD/openakao-prefix"
+
+    - name: Build the plugin
+      run: |
+        cmake -S plugins/vlc -B build-plugin -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$PWD/openakao-prefix"
+        cmake --build build-plugin
+
+    - name: Check that VLC loads the plugin
+      run: |
+        LD_BIND_NOW=1 VLC_PLUGIN_PATH="$PWD/build-plugin" vlc -I dummy --list 2>/dev/null | tee modules.txt | grep -w openakao
+
+    - name: Create archive
+      run: |
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
+        tar -C build-plugin -czf "vlc-openakao-plugin-${OPENAKAO_VERSION}-linux-x86_64.tar.gz" libopenakao_plugin.so
+
+    - name: Upload
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-vlc-openakao-plugin-linux-x86_64
+        path: vlc-openakao-plugin-*.tar.gz
+
+  vlc_plugin_windows:
+    name: VLC plugin - Windows x64 (MinGW)
+    runs-on: windows-latest
+
+    env:
+      VLC_VERSION: 3.0.24
+
+    defaults:
+      run:
+        shell: msys2 {0}
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: recursive
+
+    - name: Set up MSYS2
+      uses: msys2/setup-msys2@v2.34.0
+      with:
+        msystem: MINGW64
+        update: true
+        install: >-
+          mingw-w64-x86_64-gcc
+          mingw-w64-x86_64-cmake
+          mingw-w64-x86_64-ninja
+          p7zip
+
+    - name: Download the VLC SDK
+      run: |
+        curl -fsSL -o vlc.7z "https://download.videolan.org/pub/videolan/vlc/${VLC_VERSION}/win64/vlc-${VLC_VERSION}-win64.7z"
+        7z x -y -bso0 vlc.7z
+        VLC_DIR="$PWD/vlc-${VLC_VERSION}"
+        if [ ! -f "$VLC_DIR/sdk/include/vlc/plugins/vlc_common.h" ]; then
+          echo "::error::No plugin SDK in the VLC ${VLC_VERSION} archive"
+          exit 1
+        fi
+        echo "VLC_DIR=$(cygpath -m "$VLC_DIR")" >> "$GITHUB_ENV"
+
+    - name: Build openakao
+      run: |
+        cmake -S . -B build-lib -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENAKAO_EXTERNAL_ZLIB=OFF
+        cmake --build build-lib -j4
+        cmake --install build-lib --prefix "$(cygpath -m "$PWD/openakao-prefix")"
+
+    - name: Build the plugin
+      run: |
+        cmake -S plugins/vlc -B build-plugin -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD/openakao-prefix")" \
+          -DVLC_SDK_DIR="$VLC_DIR/sdk"
+        cmake --build build-plugin
+
+    - name: Check the plugin dependencies
+      run: |
+        plugin=build-plugin/libopenakao_plugin.dll
+        objdump -p "$plugin" | grep "DLL Name"
+        # Self-contained: no MinGW runtime nor zlib DLL to ship
+        if objdump -p "$plugin" | grep -iE "DLL Name: (libstdc|libgcc|libwinpthread|zlib|libz)"; then
+          echo "::error::The plugin depends on a DLL that VLC does not provide"
+          exit 1
+        fi
+        # Same C runtime as libvlccore
+        crt() { objdump -p "$1" | grep -ioE "DLL Name: (msvcrt|ucrtbase|api-ms-win-crt)" | head -1 | tr '[:upper:]' '[:lower:]'; }
+        echo "libvlccore: $(crt "$VLC_DIR/libvlccore.dll") / plugin: $(crt "$plugin")"
+        if [ "$(crt "$VLC_DIR/libvlccore.dll")" != "$(crt "$plugin")" ]; then
+          echo "::error::The plugin and libvlccore use different C runtimes"
+          exit 1
+        fi
+
+    - name: Create zip
+      run: |
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
+        cd build-plugin || exit 1
+        7z a -bso0 "../vlc-openakao-plugin-${OPENAKAO_VERSION}-win64.zip" libopenakao_plugin.dll
+
+    - name: Upload
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-vlc-openakao-plugin-win64
+        path: vlc-openakao-plugin-*.zip
+
+  release:
+    name: Publish the release
+    if: github.event_name == 'create' && github.event.ref_type == 'tag'
+    needs: [ windows_lib, linux_lib, vlc_plugin_linux, vlc_plugin_windows ]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+    - name: Download the artifacts
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        pattern: artifact-*
+        path: dist
+        merge-multiple: true
+
+    - name: Deploy Package
+      uses: crowbarmaster/GH-Automatic-Releases@d01f8167e06547c06e2a94267e378e7ca513e3ec # v1.6.0
+      with:
+        repo_token: "${{ secrets.GITHUB_TOKEN }}"
+        automatic_release_tag: ${{ github.event.ref }}
+        prerelease: false
+        generate_notes: true
+        title: ${{ github.event.ref }}
+        files: |
+          dist/*
