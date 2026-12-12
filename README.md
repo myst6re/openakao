@@ -27,7 +27,7 @@ from the game files or from PSF rips.
 ## Usage
 
 ```cpp
-Akao akao;
+OpenAkao akao;
 akao.open("/path/to/file.akaom");
 int sample_count = 1024;
 int16_t data[sample_count * 2];

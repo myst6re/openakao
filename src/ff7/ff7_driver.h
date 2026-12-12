@@ -215,6 +215,11 @@ public:
     bool set_pitch(int8_t value, uint32_t transition_steps) override;
     int8_t pitch() const noexcept override { return int8_t(_pitch_scale.scale()); }
     bool set_track_mask(uint32_t mask) override;
+    bool set_muted_tracks(uint32_t mask) override;
+    uint32_t song_tracks() const noexcept override
+    {
+        return _sequence.size() >= 4 ? akao::read_u32(_sequence.data()) & akao::ALL_VOICES : 0;
+    }
     // The transitions advance every 4 timer interrupts
     uint32_t transition_step_period() const noexcept override { return TIMER_PERIOD * 4; }
 
@@ -229,7 +234,9 @@ private:
     std::vector<uint8_t> _sequence;
     uint16_t _reverb_type = 0;
 
-    uint32_t _muted_voices = 0; // 0x80062FD8: voices at volume 0, those not in the track mask
+    uint32_t _muted_voices = 0; // 0x80062FD8: voices at volume 0, those of the two masks below
+    uint32_t _mask_muted_voices = 0; // Not in the track mask
+    uint32_t _live_muted_voices = 0; // Muted tracks
     Player _player = {};
     std::array<Track, VOICE_COUNT> _tracks = {};
 

@@ -9,21 +9,14 @@
 #include <utility>
 #include <vector>
 
-enum class AkaoDriver : uint8_t
-{
-    None = 0,
-    FF7 = 1,
-    FF8 = 2
-};
+enum class AkaoDriver : uint8_t { None = 0, FF7 = 1, FF8 = 2 };
 
 struct AkaoChunk
 {
     char id[5] = {};
     std::vector<uint8_t> data;
 
-    inline bool is(const char *ident) const noexcept {
-        return memcmp(id, ident, 4) == 0;
-    }
+    inline bool is(const char *ident) const noexcept { return memcmp(id, ident, 4) == 0; }
 };
 
 struct AkaoContainer
@@ -50,3 +43,9 @@ bool akao_read_container(const char *path, AkaoContainer &out, std::string &erro
                          bool tags_only = false);
 bool akao_load_song(const char *path, AkaoSong &out, std::string &error);
 FILE *akao_open_binary_file(const char *path) noexcept;
+/*
+ * Changes tags of a file: replaced where they are, else added; an empty value removes the tag.
+ * The other tags are kept as written.
+ */
+bool akao_write_tags(const char *path, const std::vector<std::pair<std::string, std::string>> &tags,
+                     std::string &error);

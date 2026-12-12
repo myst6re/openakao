@@ -81,54 +81,110 @@ jobs:
         name: artifact-openakao-release-linux-x86_64
         path: openakao-*.tar.gz
 
-  vlc_plugin_linux:
-    name: VLC plugin - Linux x86_64
+  plugins_linux:
+    name: Plugins - Linux x86_64
     runs-on: ubuntu-24.04
+
+    env:
+      DEADBEEF_VERSION: 1.10.4
 
     steps:
     - uses: actions/checkout@v7
       with:
         submodules: recursive
 
+    # deadbeef.h and gtkui_api.h, not packaged by the distributions
+    - name: Get the DeaDBeeF headers
+      uses: actions/checkout@v7
+      with:
+        repository: DeaDBeeF-Player/deadbeef
+        ref: ${{ env.DEADBEEF_VERSION }}
+        path: deadbeef-src
+        sparse-checkout: |
+          include/deadbeef/deadbeef.h
+          plugins/gtkui/gtkui_api.h
+        sparse-checkout-cone-mode: false
+
     - name: Install dependencies
       run: |
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends \
-          ninja-build pkg-config zlib1g-dev libvlccore-dev vlc-bin vlc-plugin-base
+          ninja-build pkg-config zlib1g-dev libvlccore-dev vlc-bin vlc-plugin-base libgtk-3-dev
 
     - name: Build openakao
       run: |
         cmake -S . -B build-lib -G Ninja -DCMAKE_BUILD_TYPE=Release
         cmake --build build-lib -j4
         cmake --install build-lib --prefix "$PWD/openakao-prefix"
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
+        echo "OPENAKAO_VERSION=$OPENAKAO_VERSION" >> "$GITHUB_ENV"
 
-    - name: Build the plugin
+    - name: Build the VLC plugin
       run: |
-        cmake -S plugins/vlc -B build-plugin -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        cmake -S plugins/vlc -B build-vlc -G Ninja -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_PREFIX_PATH="$PWD/openakao-prefix"
-        cmake --build build-plugin
+        cmake --build build-vlc
 
     - name: Check that VLC loads the plugin
       run: |
-        LD_BIND_NOW=1 VLC_PLUGIN_PATH="$PWD/build-plugin" vlc -I dummy --list 2>/dev/null | tee modules.txt | grep -w openakao
+        LD_BIND_NOW=1 VLC_PLUGIN_PATH="$PWD/build-vlc" vlc -I dummy --list 2>/dev/null | tee modules.txt | grep -w openakao
 
-    - name: Create archive
+    - name: Build the DeaDBeeF plugins
       run: |
-        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
-        tar -C build-plugin -czf "vlc-openakao-plugin-${OPENAKAO_VERSION}-linux-x86_64.tar.gz" libopenakao_plugin.so
+        mkdir -p deadbeef-sdk/deadbeef
+        cp deadbeef-src/include/deadbeef/deadbeef.h deadbeef-src/plugins/gtkui/gtkui_api.h deadbeef-sdk/deadbeef/
+        cmake -S plugins/deadbeef -B build-deadbeef -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$PWD/openakao-prefix" \
+          -DDEADBEEF_INCLUDE_DIR="$PWD/deadbeef-sdk"
+        cmake --build build-deadbeef
 
-    - name: Upload
+    - name: Check the DeaDBeeF plugins
+      run: |
+        for plugin in ddb_openakao ddb_openakao_gtk3; do
+          file="build-deadbeef/${plugin}.so"
+          test -f "$file" || { echo "::error::$file not built"; exit 1; }
+          # Only the entry point is exported
+          exports=$(nm -D --defined-only "$file" | awk '$2 == "T" { print $3 }')
+          if [ "$exports" != "${plugin}_load" ]; then
+            echo "::error::$file exports: $exports"
+            exit 1
+          fi
+          ldd "$file"
+        done
+        # Loadable, all its symbols resolved (as DeaDBeeF loads it)
+        python3 -c '
+        import ctypes, os, sys
+        for plugin in ("ddb_openakao", "ddb_openakao_gtk3"):
+            lib = ctypes.CDLL(os.path.abspath("build-deadbeef/%s.so" % plugin), mode=os.RTLD_NOW)
+            getattr(lib, plugin + "_load")
+            print(plugin, "loaded")
+        '
+
+    - name: Create archives
+      run: |
+        tar -C build-vlc -czf "vlc-openakao-plugin-${OPENAKAO_VERSION}-linux-x86_64.tar.gz" libopenakao_plugin.so
+        tar -C build-deadbeef -czf "deadbeef-openakao-plugins-${OPENAKAO_VERSION}-linux-x86_64.tar.gz" \
+          ddb_openakao.so ddb_openakao_gtk3.so
+
+    - name: Upload the VLC plugin
       uses: actions/upload-artifact@v7.0.2
       with:
         name: artifact-vlc-openakao-plugin-linux-x86_64
         path: vlc-openakao-plugin-*.tar.gz
 
-  vlc_plugin_windows:
-    name: VLC plugin - Windows x64 (MinGW)
+    - name: Upload the DeaDBeeF plugins
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-deadbeef-openakao-plugins-linux-x86_64
+        path: deadbeef-openakao-plugins-*.tar.gz
+
+  plugins_windows:
+    name: Plugins - Windows x64 (MinGW, UCRT)
     runs-on: windows-latest
 
     env:
       VLC_VERSION: 3.0.24
+      DEADBEEF_VERSION: 1.10.4
 
     defaults:
       run:
@@ -139,6 +195,19 @@ jobs:
       with:
         submodules: recursive
 
+    - name: Get the DeaDBeeF headers
+      uses: actions/checkout@v7
+      with:
+        repository: DeaDBeeF-Player/deadbeef
+        ref: ${{ env.DEADBEEF_VERSION }}
+        path: deadbeef-src
+        sparse-checkout: |
+          include/deadbeef/deadbeef.h
+          plugins/gtkui/gtkui_api.h
+        sparse-checkout-cone-mode: false
+
+    # Each plugin uses the C runtime of its player: msvcrt for VLC 3 (MINGW64), UCRT for
+    # DeaDBeeF 1.10 (UCRT64, with the GTK 3 that DeaDBeeF ships)
     - name: Set up MSYS2
       uses: msys2/setup-msys2@v2.34.0
       with:
@@ -148,6 +217,11 @@ jobs:
           mingw-w64-x86_64-gcc
           mingw-w64-x86_64-cmake
           mingw-w64-x86_64-ninja
+          mingw-w64-ucrt-x86_64-gcc
+          mingw-w64-ucrt-x86_64-cmake
+          mingw-w64-ucrt-x86_64-ninja
+          mingw-w64-ucrt-x86_64-pkgconf
+          mingw-w64-ucrt-x86_64-gtk3
           p7zip
 
     - name: Download the VLC SDK
@@ -166,17 +240,19 @@ jobs:
         cmake -S . -B build-lib -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENAKAO_EXTERNAL_ZLIB=OFF
         cmake --build build-lib -j4
         cmake --install build-lib --prefix "$(cygpath -m "$PWD/openakao-prefix")"
+        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
+        echo "OPENAKAO_VERSION=$OPENAKAO_VERSION" >> "$GITHUB_ENV"
 
-    - name: Build the plugin
+    - name: Build the VLC plugin
       run: |
-        cmake -S plugins/vlc -B build-plugin -G Ninja -DCMAKE_BUILD_TYPE=Release \
+        cmake -S plugins/vlc -B build-vlc -G Ninja -DCMAKE_BUILD_TYPE=Release \
           -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD/openakao-prefix")" \
           -DVLC_SDK_DIR="$VLC_DIR/sdk"
-        cmake --build build-plugin
+        cmake --build build-vlc
 
-    - name: Check the plugin dependencies
+    - name: Check the VLC plugin dependencies
       run: |
-        plugin=build-plugin/libopenakao_plugin.dll
+        plugin=build-vlc/libopenakao_plugin.dll
         objdump -p "$plugin" | grep "DLL Name"
         # Self-contained: no MinGW runtime nor zlib DLL to ship
         if objdump -p "$plugin" | grep -iE "DLL Name: (libstdc|libgcc|libwinpthread|zlib|libz)"; then
@@ -191,22 +267,75 @@ jobs:
           exit 1
         fi
 
-    - name: Create zip
+    - name: Build openakao (UCRT)
+      env:
+        MSYSTEM: UCRT64
       run: |
-        OPENAKAO_VERSION=$(grep '^CMAKE_PROJECT_VERSION:STATIC=' build-lib/CMakeCache.txt | cut -d= -f2)
-        cd build-plugin || exit 1
-        7z a -bso0 "../vlc-openakao-plugin-${OPENAKAO_VERSION}-win64.zip" libopenakao_plugin.dll
+        cmake -S . -B build-lib-ucrt -G Ninja -DCMAKE_BUILD_TYPE=Release -DOPENAKAO_EXTERNAL_ZLIB=OFF
+        cmake --build build-lib-ucrt -j4
+        cmake --install build-lib-ucrt --prefix "$(cygpath -m "$PWD/openakao-prefix-ucrt")"
 
-    - name: Upload
+    - name: Build the DeaDBeeF plugins
+      env:
+        MSYSTEM: UCRT64
+      run: |
+        mkdir -p deadbeef-sdk/deadbeef
+        cp deadbeef-src/include/deadbeef/deadbeef.h deadbeef-src/plugins/gtkui/gtkui_api.h deadbeef-sdk/deadbeef/
+        cmake -S plugins/deadbeef -B build-deadbeef -G Ninja -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_PREFIX_PATH="$(cygpath -m "$PWD/openakao-prefix-ucrt")" \
+          -DDEADBEEF_INCLUDE_DIR="$(cygpath -m "$PWD/deadbeef-sdk")"
+        cmake --build build-deadbeef
+
+    - name: Check the DeaDBeeF plugin dependencies
+      env:
+        MSYSTEM: UCRT64
+      run: |
+        for plugin in ddb_openakao ddb_openakao_gtk3; do
+          file="build-deadbeef/${plugin}.dll"
+          test -f "$file" || { echo "::error::$file not built"; exit 1; }
+          echo "$file:"
+          objdump -p "$file" | grep "DLL Name"
+          objdump -p "$file" | grep -qw "${plugin}_load" || { echo "::error::$file does not export ${plugin}_load"; exit 1; }
+          # No MinGW runtime nor zlib DLL to ship
+          if objdump -p "$file" | grep -iE "DLL Name: (libstdc|libgcc|libwinpthread|zlib|libz)"; then
+            echo "::error::$file depends on a DLL that DeaDBeeF does not provide"
+            exit 1
+          fi
+          # UCRT as DeaDBeeF: gtkui frees the widget with its free()
+          if objdump -p "$file" | grep -iE "DLL Name: msvcrt\.dll" \
+              || ! objdump -p "$file" | grep -qiE "DLL Name: (ucrtbase|api-ms-win-crt)"; then
+            echo "::error::$file does not use the UCRT"
+            exit 1
+          fi
+        done
+        # The decoder: system DLLs only
+        if objdump -p build-deadbeef/ddb_openakao.dll | grep -iE "DLL Name: lib"; then
+          echo "::error::ddb_openakao.dll depends on a library DLL"
+          exit 1
+        fi
+
+    - name: Create zips
+      run: |
+        (cd build-vlc && 7z a -bso0 "../vlc-openakao-plugin-${OPENAKAO_VERSION}-win64.zip" libopenakao_plugin.dll) || exit 1
+        (cd build-deadbeef && 7z a -bso0 "../deadbeef-openakao-plugins-${OPENAKAO_VERSION}-win64.zip" \
+          ddb_openakao.dll ddb_openakao_gtk3.dll) || exit 1
+
+    - name: Upload the VLC plugin
       uses: actions/upload-artifact@v7.0.2
       with:
         name: artifact-vlc-openakao-plugin-win64
         path: vlc-openakao-plugin-*.zip
 
+    - name: Upload the DeaDBeeF plugins
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: artifact-deadbeef-openakao-plugins-win64
+        path: deadbeef-openakao-plugins-*.zip
+
   release:
     name: Publish the release
     if: github.event_name == 'create' && github.event.ref_type == 'tag'
-    needs: [ windows_lib, linux_lib, vlc_plugin_linux, vlc_plugin_windows ]
+    needs: [ windows_lib, linux_lib, plugins_linux, plugins_windows ]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

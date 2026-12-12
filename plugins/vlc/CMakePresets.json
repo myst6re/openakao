@@ -9,7 +9,7 @@
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_BUILD_TYPE": "Release",
-                "CMAKE_PREFIX_PATH": "${sourceDir}/../../install/release-config-64-gnu"
+                "CMAKE_PREFIX_PATH": "${sourceDir}/../../install/release-static-gnu"
             }
         },
         {
@@ -20,7 +20,7 @@
             "cacheVariables": {
                 "CMAKE_C_COMPILER": "gcc",
                 "CMAKE_BUILD_TYPE": "Debug",
-                "CMAKE_PREFIX_PATH": "${sourceDir}/../../install/release-config-64-gnu"
+                "CMAKE_PREFIX_PATH": "${sourceDir}/../../install/release-static-gnu"
             }
         }
     ],

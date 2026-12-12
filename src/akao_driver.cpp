@@ -6,9 +6,9 @@ std::unique_ptr<AkaoDriverBase> akao_create_driver(AkaoDriver driver)
 {
     switch (driver) {
     case AkaoDriver::FF7:
-        return std::make_unique<ff7::Driver>();
+        return std::unique_ptr<AkaoDriverBase>(new ff7::Driver());
     case AkaoDriver::FF8:
-        return std::make_unique<ff8::Driver>();
+        return std::unique_ptr<AkaoDriverBase>(new ff8::Driver());
     case AkaoDriver::None:
         break;
     }

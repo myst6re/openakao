@@ -17,6 +17,7 @@ static inline int poll(struct pollfd *fds, unsigned nfds, int timeout)
 #include <vlc_block.h>
 #include <vlc_url.h>
 #include <vlc_meta.h>
+#include <vlc_input_item.h>
 #include <vlc_arrays.h>
 #include <vlc_charset.h>
 
@@ -47,6 +48,7 @@ static int Open(vlc_object_t *obj);
 static void Close(vlc_object_t *obj);
 static int Demux(demux_t *demux);
 static int Control(demux_t *demux, int query, va_list args);
+static int WriteMeta(vlc_object_t *obj);
 
 #define TEMPO_TEXT "Tempo"
 #define TEMPO_LONGTEXT "Tempo as the game changes it: 0 for the normal tempo, " \
@@ -57,7 +59,7 @@ static int Control(demux_t *demux, int query, va_list args);
 
 vlc_module_begin()
     set_shortname("OpenAKAO")
-    set_description("AKAO music (Final Fantasy VII) VLC plugin using OpenAKAO")
+    set_description("AKAO music (Final Fantasy VII and VIII) VLC plugin using OpenAKAO")
     set_capability("demux", 100)
     add_shortcut("akaom")
 #ifdef set_category // removed in VLC 4
@@ -71,6 +73,14 @@ vlc_module_begin()
 #else
     add_integer_with_range("openakao-tempo", 0, -128, 127, TEMPO_TEXT, TEMPO_LONGTEXT)
     add_integer_with_range("openakao-pitch", 0, -128, 127, PITCH_TEXT, PITCH_LONGTEXT)
+#endif
+    // "Save Metadata" of the media information
+    add_submodule()
+    set_capability("meta writer", 60)
+#ifdef set_callback // VLC 4
+    set_callback(WriteMeta)
+#else
+    set_callbacks(WriteMeta, NULL)
 #endif
 vlc_module_end()
 
@@ -120,7 +130,7 @@ static int Open(vlc_object_t *obj)
     }
 
     // VLC paths are UTF-8
-    if (!(metadata_only ? openakao_open_metadata(akao, filepath) : openakao_open(akao, filepath))) {
+    if (!(metadata_only ? openakao_open_tags(akao, filepath) : openakao_open(akao, filepath))) {
         msg_Err(demux, "Cannot open AKAO file %s: %s", filepath, openakao_get_last_error(akao));
         openakao_destroy(akao);
         free(filepath);
@@ -183,7 +193,7 @@ static int Open(vlc_object_t *obj)
     demux->pf_demux   = Demux;
     demux->pf_control = Control;
 
-    msg_Info(demux, "OpenAKAO decoder initialized\n%s", openakao_get_last_status(akao));
+    msg_Info(demux, "OpenAKAO decoder initialized");
 
     return VLC_SUCCESS;
 }
@@ -430,4 +440,56 @@ static void Close(vlc_object_t *obj)
         }
         free(sys);
     }
+}
+
+// Writes the standard fields that changed (the others are kept as written)
+static int WriteMeta(vlc_object_t *obj)
+{
+    meta_export_t *export = (meta_export_t *)obj;
+    const char *path = export->psz_file;
+    const char *extension = path != NULL ? strrchr(path, '.') : NULL;
+
+    if (extension == NULL || !openakao_is_our_path(path, extension + 1)) {
+        return VLC_EGENERIC;
+    }
+
+    AKAO *akao = openakao_create();
+    if (unlikely(akao == NULL)) {
+        return VLC_ENOMEM;
+    }
+    if (!openakao_open_tags(akao, path)) {
+        msg_Err(obj, "Cannot open AKAO file %s: %s", path, openakao_get_last_error(akao));
+        openakao_destroy(akao);
+        return VLC_EGENERIC;
+    }
+
+    const char *names[ARRAY_SIZE(meta_tags)];
+    const char *values[ARRAY_SIZE(meta_tags)];
+    char *strings[ARRAY_SIZE(meta_tags)];
+    int count = 0;
+
+    for (size_t i = 0; i < ARRAY_SIZE(meta_tags); i++) {
+        char *value = input_item_GetMeta(export->p_item, meta_tags[i].type);
+        const char *new_value = value != NULL ? value : "";
+        if (strcmp(new_value, openakao_get_tag(akao, meta_tags[i].tag)) == 0) {
+            free(value);
+            continue;
+        }
+        names[count] = meta_tags[i].tag;
+        values[count] = new_value;
+        strings[count] = value;
+        count++;
+    }
+
+    int ret = VLC_SUCCESS;
+    if (count > 0 && !openakao_write_tags(akao, path, names, values, count)) {
+        msg_Err(obj, "Cannot write the tags of %s: %s", path, openakao_get_last_error(akao));
+        ret = VLC_EGENERIC;
+    }
+
+    for (int i = 0; i < count; i++) {
+        free(strings[i]);
+    }
+    openakao_destroy(akao);
+    return ret;
 }

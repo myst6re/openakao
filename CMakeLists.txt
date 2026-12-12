@@ -103,7 +103,7 @@ target_include_directories(openakao
         $<TARGET_PROPERTY:highly_experimental,INTERFACE_INCLUDE_DIRECTORIES>
 )
 
-target_compile_features(openakao PUBLIC cxx_std_17)
+target_compile_features(openakao PUBLIC cxx_std_11)
 
 if(OPENAKAO_EXTERNAL_ZLIB)
     target_link_libraries(openakao PRIVATE $<BUILD_INTERFACE:ZLIB::ZLIB>)

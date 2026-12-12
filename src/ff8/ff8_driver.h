@@ -191,6 +191,11 @@ public:
         _track_mask = mask;
         return true;
     }
+    bool set_muted_tracks(uint32_t mask) override;
+    uint32_t song_tracks() const noexcept override
+    {
+        return _sequence.size() >= 0x24 ? akao::read_u32(&_sequence[0x20]) : 0;
+    }
     // The transitions advance every 4 timer interrupts
     uint32_t transition_step_period() const noexcept override { return TIMER_PERIOD * 4; }
 
@@ -204,6 +209,7 @@ private:
     std::vector<uint8_t> _sequence;
     uint32_t _finish_addr = 0;
     uint32_t _track_mask = 0; // 0: all the tracks
+    uint32_t _muted_tracks = 0; // At volume 0
 
     Player _player = {};
     std::array<Track, TRACK_COUNT> _tracks = {};

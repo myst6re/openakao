@@ -13,16 +13,16 @@ static T guarded(T error_value, F &&function) noexcept
     }
 }
 
-struct AKAO : Akao
+struct AKAO : OpenAkao
 {
-    using Akao::Akao;
+    using OpenAkao::OpenAkao;
 };
 
 extern "C" {
 
 bool openakao_is_our_path(const char *p_full_path, const char *p_extension)
 {
-    return Akao::is_our_path(p_full_path, p_extension);
+    return OpenAkao::is_our_path(p_full_path, p_extension);
 }
 
 AKAO *openakao_create(void)
@@ -48,9 +48,9 @@ bool openakao_open_ext(AKAO *self, const char *p_path, bool infinite, int defaul
            });
 }
 
-bool openakao_open_metadata(AKAO *self, const char *p_path)
+bool openakao_open_tags(AKAO *self, const char *p_path)
 {
-    return self != nullptr && guarded(false, [&] { return self->open_metadata(p_path); });
+    return self != nullptr && guarded(false, [&] { return self->open_tags(p_path); });
 }
 
 void openakao_close(AKAO *self)
@@ -79,6 +79,12 @@ const char *openakao_get_tag_name(AKAO *self, int index)
 const char *openakao_get_tag_value(AKAO *self, int index)
 {
     return self != nullptr ? self->get_tag_value(index) : "";
+}
+
+bool openakao_write_tags(AKAO *self, const char *p_path, const char *const *tag_names,
+                         const char *const *tag_values, int count)
+{
+    return self != nullptr && self->write_tags(p_path, tag_names, tag_values, count);
 }
 
 int openakao_decode(AKAO *self, int16_t *data, int sample_count)
@@ -121,6 +127,21 @@ uint32_t openakao_get_track_mask(AKAO *self)
     return self != nullptr ? self->get_track_mask() : 0;
 }
 
+bool openakao_set_muted_tracks(AKAO *self, uint32_t mask)
+{
+    return self != nullptr && self->set_muted_tracks(mask);
+}
+
+uint32_t openakao_get_muted_tracks(AKAO *self)
+{
+    return self != nullptr ? self->get_muted_tracks() : 0;
+}
+
+uint32_t openakao_get_song_tracks(AKAO *self)
+{
+    return self != nullptr ? self->get_song_tracks() : 0;
+}
+
 int openakao_get_sample_count(AKAO *self)
 {
     return self != nullptr ? self->get_sample_count() : 0;
@@ -144,10 +165,5 @@ int openakao_get_bits_per_sample(AKAO *self)
 const char *openakao_get_last_error(AKAO *self)
 {
     return self != nullptr ? self->get_last_error() : "No object";
-}
-
-const char *openakao_get_last_status(AKAO *self)
-{
-    return self != nullptr ? self->get_last_status() : "";
 }
 }

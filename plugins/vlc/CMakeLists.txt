@@ -18,10 +18,10 @@ endif()
 
 find_package(openakao REQUIRED)
 
-# Création de la cible du plugin
+# The plugin
 add_library(openakao_plugin MODULE src/vlc_openakao_plugin.c)
 
-# Convention de nommage obligatoire pour VLC sur tous les OS (lib<nom>_plugin)
+# Name required by VLC on every OS (lib<name>_plugin)
 set_target_properties(openakao_plugin PROPERTIES
     PREFIX "lib"
     C_VISIBILITY_PRESET hidden
@@ -37,24 +37,24 @@ target_include_directories(openakao_plugin
         $<BUILD_INTERFACE:$<TARGET_PROPERTY:openakao::openakao,INTERFACE_INCLUDE_DIRECTORIES>>
 )
 
-# 1. Tentative de détection via pkg-config (Linux, macOS, ou MSYS2 configuré)
+# 1. VLC SDK from pkg-config (Linux, macOS, or MSYS2)
 find_package(PkgConfig QUIET)
 if(PkgConfig_FOUND)
     pkg_check_modules(VLC_PLUGIN QUIET IMPORTED_TARGET vlc-plugin)
 endif()
 
-# 2. Choix de la méthode de liaison
+# 2. Linking
 if(TARGET PkgConfig::VLC_PLUGIN)
-    message(STATUS "VLC SDK trouvé via pkg-config")
+    message(STATUS "VLC SDK found with pkg-config")
     target_link_libraries(openakao_plugin PRIVATE PkgConfig::VLC_PLUGIN openakao::openakao)
 else()
-    message(STATUS "pkg-config ou vlc-plugin introuvable, utilisation de VLC_SDK_DIR")
+    message(STATUS "pkg-config or vlc-plugin not found, using VLC_SDK_DIR")
     
-    # Chemin par défaut sous Windows (surchargeable via -DVLC_SDK_DIR=...)
-    set(VLC_SDK_DIR "C:/Program Files/VideoLAN/VLC/sdk" CACHE PATH "Chemin vers le dossier sdk de VLC")
+    # Default path on Windows (-DVLC_SDK_DIR=... to change it)
+    set(VLC_SDK_DIR "C:/Program Files/VideoLAN/VLC/sdk" CACHE PATH "Path to the sdk folder of VLC")
 
     if(NOT EXISTS "${VLC_SDK_DIR}/include/vlc/plugins/vlc_common.h")
-        message(FATAL_ERROR "SDK VLC introuvable dans '${VLC_SDK_DIR}'. Spécifiez le chemin avec -DVLC_SDK_DIR=...")
+        message(FATAL_ERROR "VLC SDK not found in '${VLC_SDK_DIR}'. Give its path with -DVLC_SDK_DIR=...")
     endif()
 
     if(WIN32)
@@ -75,7 +75,7 @@ else()
         NO_DEFAULT_PATH
     )
     if(NOT VLCCORE_LIBRARY)
-        message(FATAL_ERROR "libvlccore introuvable dans '${VLC_SDK_DIR}/lib'. Spécifiez-la avec -DVLCCORE_LIBRARY=...")
+        message(FATAL_ERROR "libvlccore not found in '${VLC_SDK_DIR}/lib'. Give it with -DVLCCORE_LIBRARY=...")
     endif()
 
     target_link_libraries(openakao_plugin PRIVATE

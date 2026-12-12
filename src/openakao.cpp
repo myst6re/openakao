@@ -97,7 +97,7 @@ static uint32_t parse_track_mask(const std::string &value) noexcept
     return uint32_t(mask);
 }
 
-struct Akao::Impl
+struct OpenAkao::Impl
 {
     SpuBus spu;
     AkaoSong song; // Kept to rewind
@@ -111,8 +111,9 @@ struct Akao::Impl
     std::vector<int16_t> scratch;
     int tempo = 0, pitch = 0; // Set by the user, kept after rewind
     uint32_t track_mask = 0; // Idem, 0: all the tracks
+    uint32_t muted_tracks = 0; // Idem
     const char *last_error = "";
-    std::string error_text, last_status;
+    std::string error_text;
 
     void close() noexcept
     {
@@ -125,6 +126,7 @@ struct Akao::Impl
         eof = false;
         tempo = pitch = 0;
         track_mask = 0;
+        muted_tracks = 0;
     }
 
     // Value and transition of set_tempo and set_pitch, false if invalid
@@ -203,6 +205,21 @@ struct Akao::Impl
         return true;
     }
 
+    bool set_muted_tracks(uint32_t mask)
+    {
+        last_error = "";
+        if (!is_open || metadata_only || !driver) {
+            last_error = !is_open ? "Not opened" : "Opened for metadata only";
+            return false;
+        }
+        if (!driver->set_muted_tracks(mask)) {
+            last_error = "The driver cannot mute the tracks";
+            return false;
+        }
+        muted_tracks = mask;
+        return true;
+    }
+
     // Loads the song in a new driver and starts it
     bool start(std::string &error)
     {
@@ -222,6 +239,9 @@ struct Akao::Impl
                 track_mask = 0;
             }
             driver->start(spu);
+            if (muted_tracks != 0) {
+                driver->set_muted_tracks(muted_tracks);
+            }
             if (tempo != 0) {
                 driver->set_tempo(int8_t(tempo), 0);
             }
@@ -351,7 +371,7 @@ struct Akao::Impl
         return true;
     }
 
-    bool open_metadata(const char *path, int default_length, int default_fade)
+    bool open_tags(const char *path, int default_length, int default_fade)
     {
         close();
         last_error = "";
@@ -464,39 +484,39 @@ struct Akao::Impl
     }
 };
 
-static const char *const moved_from_error = "Akao object was moved from";
+static const char *const moved_from_error = "OpenAkao object was moved from";
 
-bool Akao::is_our_path(const char *p_full_path, const char *p_extension) noexcept
+bool OpenAkao::is_our_path(const char *p_full_path, const char *p_extension) noexcept
 {
     (void)p_full_path;
     return p_extension != nullptr && strcasecmp(p_extension, "akaom") == 0;
 }
 
-Akao::Akao() : impl(std::make_unique<Impl>()) { }
-Akao::~Akao() = default;
-Akao::Akao(Akao &&other) noexcept = default;
-Akao &Akao::operator=(Akao &&other) noexcept = default;
+OpenAkao::OpenAkao() : impl(new Impl()) { }
+OpenAkao::~OpenAkao() = default;
+OpenAkao::OpenAkao(OpenAkao &&other) noexcept = default;
+OpenAkao &OpenAkao::operator=(OpenAkao &&other) noexcept = default;
 
-void Akao::close() noexcept
+void OpenAkao::close() noexcept
 {
     if (impl) {
         impl->close();
     }
 }
 
-bool Akao::open(const char *p_path, bool infinite, int default_length, int default_fade)
+bool OpenAkao::open(const char *p_path, bool infinite, int default_length, int default_fade)
 {
     return impl && p_path != nullptr ? impl->open(p_path, infinite, default_length, default_fade)
                                      : false;
 }
 
-bool Akao::open_metadata(const char *p_path, int default_length, int default_fade)
+bool OpenAkao::open_tags(const char *p_path, int default_length, int default_fade)
 {
-    return impl && p_path != nullptr ? impl->open_metadata(p_path, default_length, default_fade)
+    return impl && p_path != nullptr ? impl->open_tags(p_path, default_length, default_fade)
                                      : false;
 }
 
-const char *Akao::get_tag(const char *tag_name) const
+const char *OpenAkao::get_tag(const char *tag_name) const
 {
     if (!impl || tag_name == nullptr) {
         return "";
@@ -505,29 +525,62 @@ const char *Akao::get_tag(const char *tag_name) const
     return v != nullptr ? v->c_str() : "";
 }
 
-int Akao::get_tag_count() const noexcept
+int OpenAkao::get_tag_count() const noexcept
 {
     return impl ? static_cast<int>(impl->tags.size()) : 0;
 }
 
-const char *Akao::get_tag_name(int index) const noexcept
+const char *OpenAkao::get_tag_name(int index) const noexcept
 {
     return impl && index >= 0 && index < get_tag_count() ? impl->tags[size_t(index)].first.c_str()
                                                          : "";
 }
 
-const char *Akao::get_tag_value(int index) const noexcept
+const char *OpenAkao::get_tag_value(int index) const noexcept
 {
     return impl && index >= 0 && index < get_tag_count() ? impl->tags[size_t(index)].second.c_str()
                                                          : "";
 }
 
-int Akao::decode(int16_t *data, int sample_count)
+int OpenAkao::decode(int16_t *data, int sample_count)
 {
     return impl ? impl->decode(data, sample_count) : -1;
 }
 
-bool Akao::rewind() noexcept
+bool OpenAkao::write_tags(const char *p_path, const char *const *tag_names,
+                          const char *const *tag_values, int count) noexcept
+{
+    if (!impl) {
+        return false;
+    }
+    try {
+        impl->last_error = "";
+        if (p_path == nullptr || count < 0
+            || (count > 0 && (tag_names == nullptr || tag_values == nullptr))) {
+            impl->last_error = "Invalid argument";
+            return false;
+        }
+        std::vector<std::pair<std::string, std::string>> tags;
+        for (int i = 0; i < count; ++i) {
+            if (tag_names[i] == nullptr) {
+                impl->last_error = "Invalid argument";
+                return false;
+            }
+            tags.emplace_back(tag_names[i], tag_values[i] != nullptr ? tag_values[i] : "");
+        }
+        std::string error;
+        if (!akao_write_tags(p_path, tags, error)) {
+            impl->set_error(error);
+            return false;
+        }
+        return true;
+    } catch (...) {
+        impl->last_error = "Out of memory";
+        return false;
+    }
+}
+
+bool OpenAkao::rewind() noexcept
 {
     try {
         return impl ? impl->rewind() : false;
@@ -536,7 +589,7 @@ bool Akao::rewind() noexcept
     }
 }
 
-bool Akao::set_tempo(int value, int transition_ms) noexcept
+bool OpenAkao::set_tempo(int value, int transition_ms) noexcept
 {
     try {
         return impl ? impl->set_tempo(value, transition_ms) : false;
@@ -545,12 +598,12 @@ bool Akao::set_tempo(int value, int transition_ms) noexcept
     }
 }
 
-int Akao::get_tempo() const noexcept
+int OpenAkao::get_tempo() const noexcept
 {
     return impl && impl->driver ? impl->driver->tempo() : 0;
 }
 
-bool Akao::set_pitch(int value, int transition_ms) noexcept
+bool OpenAkao::set_pitch(int value, int transition_ms) noexcept
 {
     try {
         return impl ? impl->set_pitch(value, transition_ms) : false;
@@ -559,12 +612,12 @@ bool Akao::set_pitch(int value, int transition_ms) noexcept
     }
 }
 
-int Akao::get_pitch() const noexcept
+int OpenAkao::get_pitch() const noexcept
 {
     return impl && impl->driver ? impl->driver->pitch() : 0;
 }
 
-bool Akao::set_track_mask(uint32_t mask) noexcept
+bool OpenAkao::set_track_mask(uint32_t mask) noexcept
 {
     try {
         return impl ? impl->set_track_mask(mask) : false;
@@ -573,37 +626,51 @@ bool Akao::set_track_mask(uint32_t mask) noexcept
     }
 }
 
-uint32_t Akao::get_track_mask() const noexcept
+uint32_t OpenAkao::get_track_mask() const noexcept
 {
     return impl ? impl->track_mask : 0;
 }
 
-int Akao::get_sample_count() const noexcept
+bool OpenAkao::set_muted_tracks(uint32_t mask) noexcept
+{
+    try {
+        return impl ? impl->set_muted_tracks(mask) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+uint32_t OpenAkao::get_muted_tracks() const noexcept
+{
+    return impl ? impl->muted_tracks : 0;
+}
+
+uint32_t OpenAkao::get_song_tracks() const noexcept
+{
+    return impl && impl->driver && !impl->metadata_only ? impl->driver->song_tracks() : 0;
+}
+
+int OpenAkao::get_sample_count() const noexcept
 {
     return impl ? static_cast<int>(impl->song_len + impl->fade_len) : 0;
 }
 
-int Akao::get_sample_rate() const noexcept
+int OpenAkao::get_sample_rate() const noexcept
 {
     return SAMPLE_RATE;
 }
 
-int Akao::get_channel_count() const noexcept
+int OpenAkao::get_channel_count() const noexcept
 {
     return 2;
 }
 
-int Akao::get_bits_per_sample() const noexcept
+int OpenAkao::get_bits_per_sample() const noexcept
 {
     return 16;
 }
 
-const char *Akao::get_last_error() const noexcept
+const char *OpenAkao::get_last_error() const noexcept
 {
     return impl ? impl->last_error : moved_from_error;
-}
-
-const char *Akao::get_last_status() const noexcept
-{
-    return impl ? impl->last_status.c_str() : "";
 }
