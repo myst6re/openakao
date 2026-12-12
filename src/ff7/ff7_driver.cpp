@@ -208,7 +208,22 @@ void Driver::spu_write_voice(uint32_t voice, const SpuVoiceAttr &attr, uint32_t 
 // modulation by their voices remain
 bool Driver::set_track_mask(uint32_t mask)
 {
-    _muted_voices = mask != 0 ? ~mask & ALL_VOICES : 0;
+    _mask_muted_voices = mask != 0 ? ~mask & ALL_VOICES : 0;
+    _muted_voices = _mask_muted_voices | _live_muted_voices;
+    return true;
+}
+
+// Idem, at once: the volumes of the voices are written again
+bool Driver::set_muted_tracks(uint32_t mask)
+{
+    _live_muted_voices = mask & ALL_VOICES;
+    const uint32_t muted = _mask_muted_voices | _live_muted_voices;
+    if (muted != _muted_voices) {
+        _muted_voices = muted;
+        for (Track &t : _tracks) {
+            t.spu.update |= UPDATE_VOLUME;
+        }
+    }
     return true;
 }
 

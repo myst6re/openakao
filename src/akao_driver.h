@@ -21,7 +21,7 @@ public:
     virtual uint32_t timer_period() const noexcept { return 0; }
     // False once the song is finished (all its channels)
     virtual bool is_playing() const noexcept { return false; }
-    // See Akao::set_tempo, over transition_steps (0: at once), false when not supported
+    // See OpenAkao::set_tempo, over transition_steps (0: at once), false when not supported
     virtual bool set_tempo(int8_t value, uint32_t transition_steps)
     {
         (void)value;
@@ -29,7 +29,7 @@ public:
         return false;
     }
     virtual int8_t tempo() const noexcept { return 0; }
-    // Pitch change, idem (see Akao::set_pitch)
+    // Pitch change, idem (see OpenAkao::set_pitch)
     virtual bool set_pitch(int8_t value, uint32_t transition_steps)
     {
         (void)value;
@@ -37,12 +37,20 @@ public:
         return false;
     }
     virtual int8_t pitch() const noexcept { return 0; }
-    // See Akao::set_track_mask, from the next start, false when not supported
+    // See OpenAkao::set_track_mask, from the next start, false when not supported
     virtual bool set_track_mask(uint32_t mask)
     {
         (void)mask;
         return false;
     }
+    // Tracks at volume 0 (bit N: track N), at once, false when not supported
+    virtual bool set_muted_tracks(uint32_t mask)
+    {
+        (void)mask;
+        return false;
+    }
+    // Tracks of the loaded song (bit N: track N)
+    virtual uint32_t song_tracks() const noexcept { return 0; }
     // Duration of a transition step, in CPU cycles (0: no transitions)
     virtual uint32_t transition_step_period() const noexcept { return 0; }
 };

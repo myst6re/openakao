@@ -36,7 +36,7 @@ values joined with `\n`.
 - `length`, `fade`: as in PSF files (`s`, `m:s` or `h:m:s`, with an optional
   fraction).
 - `_track_mask`: tracks of the song to play, `0x` and hexadecimal digits, or
-  decimal digits (bit N: track N, 0: all the tracks), as `Akao::set_track_mask`
+  decimal digits (bit N: track N, 0: all the tracks), as `OpenAkao::set_track_mask`
   (ignored when the driver cannot do it). `akaopack from-psf` writes it for
   the concert rips of Final Fantasy VIII.
 - `title`, `artist`, `game`, `year`, `genre`, `comment`, `copyright`...:

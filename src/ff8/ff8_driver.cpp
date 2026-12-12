@@ -211,6 +211,18 @@ void Driver::play() noexcept
     load_tracks(_track_mask != 0 ? _track_mask | 1 : 0xFFFFFFFF);
 }
 
+// The tracks play at volume 0 (not in the game), at once: the volumes are written again
+bool Driver::set_muted_tracks(uint32_t mask)
+{
+    if (mask != _muted_tracks) {
+        _muted_tracks = mask;
+        for (Track &t : _tracks) {
+            t.spu.update |= UPDATE_VOLUME;
+        }
+    }
+    return true;
+}
+
 // 0x8001708C: header and channels of the song, those of the mask
 void Driver::load_tracks(uint32_t mask) noexcept
 {
@@ -601,6 +613,10 @@ void Driver::calculate_volume_and_pitch(uint32_t index) noexcept
         const uint32_t pan = ((t.pan >> 8) + uint32_t(int32_t(t.pan_lfo_value))) & 0xFF;
         t.spu.volume_left = int16_t(mul(volume, PAN_VOLUMES[pan]) >> 15);
         t.spu.volume_right = int16_t(mul(volume, PAN_VOLUMES[pan ^ 0xFF]) >> 15);
+        if (_muted_tracks & (1u << index)) {
+            t.spu.volume_left = 0;
+            t.spu.volume_right = 0;
+        }
     }
     const uint32_t pitch_scale = _pitch_scale.scale();
     if (flags & FLAG_PITCH_SIDE_CHAIN) {
