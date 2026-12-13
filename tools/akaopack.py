@@ -7,6 +7,7 @@
   akaopack.py ff8-bank BANK1 BANK2 -o ff8.akaoi
   akaopack.py from-psf --game ff7 song.minipsf --lib ff7.akaoi -o song.akaom
   akaopack.py from-psf --game ff8 song.psf --lib ff8.akaoi -o song.akaom
+  akaopack.py share-bank concert.akaoi concert-*.akaom
   akaopack.py info file.akaom
 
 ff8-bank takes the banks in loading order, or the PSF library of the rips
@@ -15,6 +16,9 @@ ff8-bank takes the banks in loading order, or the PSF library of the rips
 from-psf extracts the song from a PSF rip (FF7: the AKAO of the minipsf;
 FF8: the music block at 0x80100000) and keeps its tags, except _lib. The
 FF8 concert rips get the tag _track_mask (see Akao::set_track_mask).
+
+share-bank moves the bank of FF8 songs that have the same one (the concert
+rips) into an .akaoi, that the songs then load through their _lib.
 """
 import argparse
 import os
@@ -182,6 +186,9 @@ def main():
     p.add_argument('--lib', action='append', help='for FF7, One-Winged Angel gets --owa-lib instead')
     p.add_argument('--owa-lib', help='FF7: library used when the rip loads INSTR2 (One-Winged Angel)')
     p.add_argument('-o', required=True)
+    p = sub.add_parser('share-bank')
+    p.add_argument('o', help='the .akaoi to create')
+    p.add_argument('song', nargs='+', help='FF8 songs with the same bank and _lib')
     p = sub.add_parser('info')
     p.add_argument('file')
     a = ap.parse_args()
@@ -212,6 +219,25 @@ def main():
             chunks, tags = ff8_from_psf(a.psf)
             libs = a.lib
         write(a.o, a.game, chunks, lib_tags(libs) + tags)
+    elif a.cmd == 'share-bank':
+        songs = []
+        for path in a.song:
+            magic, _, driver, chunks, tags = read(path)
+            if magic != MAGIC['.akaom'] or driver != DRIVERS['ff8'] or [c[0] for c in chunks] != ['SEQ ', 'CHNL', 'BANK']:
+                sys.exit('%s: not an FF8 song with its bank' % path)
+            songs.append((path, chunks, tags))
+        bank, libs = songs[0][1][2][1], [t for t in songs[0][2] if t[0].startswith('_lib')]
+        for path, chunks, tags in songs:
+            if chunks[2][1] != bank or [t for t in tags if t[0].startswith('_lib')] != libs:
+                sys.exit('%s: another bank or _lib than %s' % (path, songs[0][0]))
+        out_dir = os.path.dirname(os.path.abspath(a.o))
+        if any(os.path.dirname(os.path.abspath(p)) != out_dir for p, _, _ in songs):
+            sys.exit('the songs and the .akaoi must be in the same folder')
+        # The .akaoi loads the libraries of the songs, then their bank
+        write(a.o, 'ff8', [chunk('BANK', bank)], libs)
+        for path, chunks, tags in songs:
+            tags = [t for t in tags if not t[0].startswith('_lib')]
+            write(path, 'ff8', [chunk(i, d) for i, d in chunks[:2]], [('_lib', os.path.basename(a.o))] + tags)
     else:
         magic, version, driver, chunks, tags = read(a.file)
         print('%s version %d, driver %d' % (magic[:3].decode(), version, driver))

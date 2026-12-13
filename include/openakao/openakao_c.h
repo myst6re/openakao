@@ -52,6 +52,8 @@ OPENAKAO_API bool openakao_set_pitch(AKAO *self, int value, int transition_ms);
 OPENAKAO_API int openakao_get_pitch(AKAO *self);
 OPENAKAO_API bool openakao_set_track_mask(AKAO *self, uint32_t mask);
 OPENAKAO_API uint32_t openakao_get_track_mask(AKAO *self);
+OPENAKAO_API bool openakao_set_skip_measure(AKAO *self, unsigned int measure);
+OPENAKAO_API unsigned int openakao_get_skip_measure(AKAO *self);
 OPENAKAO_API bool openakao_set_muted_tracks(AKAO *self, uint32_t mask);
 OPENAKAO_API uint32_t openakao_get_muted_tracks(AKAO *self);
 OPENAKAO_API uint32_t openakao_get_song_tracks(AKAO *self);

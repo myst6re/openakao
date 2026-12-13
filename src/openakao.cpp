@@ -112,6 +112,7 @@ struct OpenAkao::Impl
     int tempo = 0, pitch = 0; // Set by the user, kept after rewind
     uint32_t track_mask = 0; // Idem, 0: all the tracks
     uint32_t muted_tracks = 0; // Idem
+    uint16_t skip_measure = 0; // Idem, 0: from the start
     const char *last_error = "";
     std::string error_text;
 
@@ -127,6 +128,7 @@ struct OpenAkao::Impl
         tempo = pitch = 0;
         track_mask = 0;
         muted_tracks = 0;
+        skip_measure = 0;
     }
 
     // Value and transition of set_tempo and set_pitch, false if invalid
@@ -205,6 +207,31 @@ struct OpenAkao::Impl
         return true;
     }
 
+    bool set_skip_measure(unsigned int measure)
+    {
+        last_error = "";
+        if (!is_open || metadata_only || !driver) {
+            last_error = !is_open ? "Not opened" : "Opened for metadata only";
+            return false;
+        }
+        if (measure > 0xFFFF) {
+            last_error = "Invalid value";
+            return false;
+        }
+        if (!driver->set_skip_measure(uint16_t(measure))) {
+            last_error = "The driver cannot skip measures";
+            return false;
+        }
+        skip_measure = uint16_t(measure);
+        std::string error;
+        if (!start(error)) {
+            set_error(error);
+            is_open = false;
+            return false;
+        }
+        return true;
+    }
+
     bool set_muted_tracks(uint32_t mask)
     {
         last_error = "";
@@ -237,6 +264,9 @@ struct OpenAkao::Impl
             // Ignored when the driver cannot use it (tag)
             if (track_mask != 0 && !driver->set_track_mask(track_mask)) {
                 track_mask = 0;
+            }
+            if (skip_measure != 0 && !driver->set_skip_measure(skip_measure)) {
+                skip_measure = 0;
             }
             driver->start(spu);
             if (muted_tracks != 0) {
@@ -356,12 +386,16 @@ struct OpenAkao::Impl
         for (const auto &t : song.tags) {
             if (t.first == "_track_mask") {
                 track_mask = parse_track_mask(t.second);
+            } else if (t.first == "_skip_measure") {
+                const uint32_t measure = parse_track_mask(t.second);
+                skip_measure = measure <= 0xFFFF ? uint16_t(measure) : 0;
             }
         }
         if (!start(error)) {
             set_error(error);
             song = AkaoSong();
             track_mask = 0;
+            skip_measure = 0;
             return false;
         }
         tags = std::move(song.tags);
@@ -629,6 +663,20 @@ bool OpenAkao::set_track_mask(uint32_t mask) noexcept
 uint32_t OpenAkao::get_track_mask() const noexcept
 {
     return impl ? impl->track_mask : 0;
+}
+
+bool OpenAkao::set_skip_measure(unsigned int measure) noexcept
+{
+    try {
+        return impl ? impl->set_skip_measure(measure) : false;
+    } catch (...) {
+        return false;
+    }
+}
+
+unsigned int OpenAkao::get_skip_measure() const noexcept
+{
+    return impl ? impl->skip_measure : 0;
 }
 
 bool OpenAkao::set_muted_tracks(uint32_t mask) noexcept

@@ -192,6 +192,11 @@ public:
         return true;
     }
     bool set_muted_tracks(uint32_t mask) override;
+    bool set_skip_measure(uint16_t measure) override
+    {
+        _skip_measure = measure;
+        return true;
+    }
     uint32_t song_tracks() const noexcept override
     {
         return _sequence.size() >= 0x24 ? akao::read_u32(&_sequence[0x20]) : 0;
@@ -209,6 +214,8 @@ private:
     std::vector<uint8_t> _sequence;
     uint32_t _finish_addr = 0;
     uint32_t _track_mask = 0; // 0: all the tracks
+    uint16_t _skip_measure = 0; // Of the message 0x12 (musicskip), 0: none
+    uint32_t _skip_measures = 0; // 0x80074EB0: measures still to skip
     uint32_t _muted_tracks = 0; // At volume 0
 
     Player _player = {};
@@ -237,6 +244,7 @@ private:
     void play() noexcept;
     void load_tracks(uint32_t mask) noexcept;
     void sequence() noexcept;
+    void sequence_tick() noexcept;
     void transitions() noexcept;
     void key_off() noexcept;
     void dsp_main() noexcept;

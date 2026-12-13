@@ -49,6 +49,12 @@ public:
         (void)mask;
         return false;
     }
+    // See OpenAkao::set_skip_measure, from the next start, false when not supported
+    virtual bool set_skip_measure(uint16_t measure)
+    {
+        (void)measure;
+        return false;
+    }
     // Tracks of the loaded song (bit N: track N)
     virtual uint32_t song_tracks() const noexcept { return 0; }
     // Duration of a transition step, in CPU cycles (0: no transitions)

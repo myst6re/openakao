@@ -39,6 +39,8 @@ values joined with `\n`.
   decimal digits (bit N: track N, 0: all the tracks), as `OpenAkao::set_track_mask`
   (ignored when the driver cannot do it). `akaopack from-psf` writes it for
   the concert rips of Final Fantasy VIII.
+- `_skip_measure`: measure to start at (decimal, or `0x` and hexadecimal), as
+  `OpenAkao::set_skip_measure` (Final Fantasy VIII).
 - `title`, `artist`, `game`, `year`, `genre`, `comment`, `copyright`...:
   free metadata.
 
@@ -102,8 +104,12 @@ added).
   (instruments 0x20 to 0x3F, to 0xB000).
 - A song: `SEQ `, `CHNL`, and `BANK` with its own instruments (0x40 and up,
   to 0x2B000), with `_lib=ff8.akaoi`.
+- Songs with the same bank (the concert rips): the bank in an `.akaoi`
+  (`concert.akaoi`: `_lib=ff8.akaoi`, `BANK`), the songs with `SEQ `, `CHNL`
+  and `_lib=concert.akaoi` (`akaopack.py share-bank`).
 
 In the game's memory, `CHNL` and the bank of the song follow the sequence:
 the driver reads the drum kit and the key split tables past the end of the
 sequence when a song asks for it, so it keeps the three chunks together, in
-this order.
+this order. Without a `BANK` after `CHNL`, the bank that follows them is the
+last one loaded before the sequence (the shared bank).

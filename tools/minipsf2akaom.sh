@@ -9,6 +9,7 @@
 #   -o  output folder (default: the folder of the .minipsf files)
 #
 # The _lib paths are relative to the .akaom files: the .akaoi files go in the output folder.
+# FF8: the concert-*.akaom songs share their bank in concert.akaoi (akaopack.py share-bank).
 
 set -u
 
@@ -22,12 +23,12 @@ while getopts "g:l:w:o:h" opt; do
     l) lib=$OPTARG ;;
     w) owa_lib=$OPTARG ;;
     o) out=$OPTARG ;;
-    *) sed -n '2,12s/^# \{0,1\}//p' "$0"; exit 2 ;;
+    *) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
 if [ $# -ne 1 ] || [ ! -d "$1" ]; then
-    sed -n '2,12s/^# \{0,1\}//p' "$0"
+    sed -n '2,13s/^# \{0,1\}//p' "$0"
     exit 2
 fi
 case $game in
@@ -47,17 +48,30 @@ fi
 
 ok=0
 failed=0
+concerts=()
 while IFS= read -r -d '' psf; do
     name=$(basename "$psf")
     akaom="$out/${name%.*}.akaom"
     if python3 "$akaopack" from-psf "${options[@]}" -o "$akaom" "$psf" > /dev/null; then
         echo "$name -> $akaom"
         ok=$((ok + 1))
+        case $name in
+        [Cc]oncert-*) concerts+=("$akaom") ;;
+        esac
     else
         echo "FAILED: $name" >&2
         failed=$((failed + 1))
     fi
 done < <(find -L "$in" -maxdepth 1 -type f -iname '*.minipsf' -print0 | sort -z)
+
+if [ "$game" = ff8 ] && [ ${#concerts[@]} -ge 2 ]; then
+    if python3 "$akaopack" share-bank "$out/concert.akaoi" "${concerts[@]}" > /dev/null; then
+        echo "${#concerts[@]} concert songs -> $out/concert.akaoi"
+    else
+        echo "FAILED: concert.akaoi" >&2
+        failed=$((failed + 1))
+    fi
+fi
 
 echo "$ok converted, $failed failed"
 [ "$failed" -eq 0 ]

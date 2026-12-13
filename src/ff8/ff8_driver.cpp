@@ -47,11 +47,14 @@ bool Driver::load(const AkaoSong &song, SpuBus &spu, std::string &error)
     spu.init_psyq_spu();
     spu.upload(DRIVER_BLOCK_ADDR, DRIVER_BLOCK, sizeof(DRIVER_BLOCK));
 
-    size_t seq_chunk = song.chunks.size();
+    size_t seq_chunk = song.chunks.size(), bank_before = song.chunks.size();
     for (size_t c = 0; c < song.chunks.size(); ++c) {
         const AkaoChunk &chunk = song.chunks[c];
         const std::vector<uint8_t> &d = chunk.data;
         if (chunk.is("BANK")) {
+            if (seq_chunk == song.chunks.size()) {
+                bank_before = c;
+            }
             // 0x80014860: header (0x40 bytes), instruments, samples
             if (d.size() < 0x20 || memcmp(d.data(), "AKAO", 4) != 0) {
                 error = "Invalid BANK chunk";
@@ -83,13 +86,21 @@ bool Driver::load(const AkaoSong &song, SpuBus &spu, std::string &error)
             seq_chunk = c;
         }
     }
-    // CHNL and the song's bank follow the sequence: drum and key split tables can read past its end
-    for (size_t c = seq_chunk + 1; c < song.chunks.size() && c <= seq_chunk + 2; ++c) {
-        const AkaoChunk &chunk = song.chunks[c];
-        if (!(c == seq_chunk + 1 ? chunk.is("CHNL") : chunk.is("BANK"))) {
-            break;
+    /*
+     * CHNL and the song's bank follow the sequence: drum and key split tables can read past its
+     * end. A bank shared by songs is in their .akaoi: the last one loaded before the sequence.
+     */
+    const size_t n = song.chunks.size();
+    if (seq_chunk + 1 < n && song.chunks[seq_chunk + 1].is("CHNL")) {
+        const std::vector<uint8_t> &chnl = song.chunks[seq_chunk + 1].data;
+        _sequence.insert(_sequence.end(), chnl.begin(), chnl.end());
+        const size_t bank = seq_chunk + 2 < n && song.chunks[seq_chunk + 2].is("BANK")
+                ? seq_chunk + 2
+                : bank_before;
+        if (bank < n) {
+            const std::vector<uint8_t> &d = song.chunks[bank].data;
+            _sequence.insert(_sequence.end(), d.begin(), d.end());
         }
-        _sequence.insert(_sequence.end(), chunk.data.begin(), chunk.data.end());
     }
 
     if (_sequence.empty()) {
@@ -209,6 +220,8 @@ void Driver::play() noexcept
         _libspu.set_reverb_mode(type);
     }
     load_tracks(_track_mask != 0 ? _track_mask | 1 : 0xFFFFFFFF);
+    // 0x80018610: message 0x12 (musicskip), the measure to start at
+    _skip_measures = _skip_measure != 0 ? _skip_measure - 1u : 0;
 }
 
 // The tracks play at volume 0 (not in the game), at once: the volumes are written again
@@ -740,7 +753,27 @@ void Driver::sequence() noexcept
         return;
     }
     _player.time_counter &= 0xFFFF;
+    /*
+     * The ticks run at once while measures are skipped (musicskip): no voices meanwhile, the
+     * notes keyed at the end play. Without measures, the game would hang: stops skipping.
+     */
+    uint32_t ticks = 0;
+    for (;;) {
+        const uint32_t skipped = _skip_measures;
+        sequence_tick();
+        if (_skip_measures == 0) {
+            break;
+        }
+        ticks = _skip_measures != skipped ? 0 : ticks + 1;
+        if (ticks == 0x10000) {
+            _skip_measures = 0;
+            break;
+        }
+    }
+}
 
+void Driver::sequence_tick() noexcept
+{
     uint32_t tracks = _player.active_tracks;
     for (uint32_t i = 0; tracks != 0 && i < TRACK_COUNT; ++i) {
         const uint32_t bit = 1u << i;
@@ -773,6 +806,9 @@ void Driver::sequence() noexcept
         if (++_player.beat == _player.beats_per_measure) {
             _player.beat = 0;
             ++_player.measure;
+            if (_skip_measures != 0) {
+                --_skip_measures;
+            }
         }
     }
 }

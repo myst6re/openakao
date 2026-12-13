@@ -78,6 +78,14 @@ public:
     OPENAKAO_API bool set_track_mask(uint32_t mask) noexcept;
     OPENAKAO_API uint32_t get_track_mask() const noexcept;
     /*
+     * Starts the song at a measure, as FF8's musicskip: the measures before are played at once,
+     * without voices (the notes keyed at the end play). 0 or 1: from the start. Restarts the
+     * song, kept after rewind(). Default: tag _skip_measure, else 0. False when the song is not
+     * playable or the driver cannot do it (FF8 only).
+     */
+    OPENAKAO_API bool set_skip_measure(unsigned int measure) noexcept;
+    OPENAKAO_API unsigned int get_skip_measure() const noexcept;
+    /*
      * Tracks at volume 0 (bit N: track N), at once, without restarting the song: they still play
      * (their commands, their voices). Kept after rewind() and set_track_mask(), 0 at open().
      */

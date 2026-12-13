@@ -127,6 +127,16 @@ uint32_t openakao_get_track_mask(AKAO *self)
     return self != nullptr ? self->get_track_mask() : 0;
 }
 
+bool openakao_set_skip_measure(AKAO *self, unsigned int measure)
+{
+    return self != nullptr && self->set_skip_measure(measure);
+}
+
+unsigned int openakao_get_skip_measure(AKAO *self)
+{
+    return self != nullptr ? self->get_skip_measure() : 0;
+}
+
 bool openakao_set_muted_tracks(AKAO *self, uint32_t mask)
 {
     return self != nullptr && self->set_muted_tracks(mask);
